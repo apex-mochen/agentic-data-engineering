@@ -12,7 +12,11 @@ from typing import Any, Mapping
 
 import yaml
 
-from ade.tasks.data_selection.fixed_pool import TOKENIZER_FILES_SHA256, local_tokenizer_sha256
+from ade.tasks.data_selection.fixed_pool import (
+    CANONICAL_SFT_CUTOFF_LEN,
+    TOKENIZER_FILES_SHA256,
+    local_tokenizer_sha256,
+)
 
 
 _SUPPORTED_TEMPLATE = "qwen"
@@ -117,6 +121,8 @@ def _resolve_sft_prompt_contract(
         raise ValueError("SFT recipe val_size must be zero to consume the full training pack")
     if recipe_config.get("dataloader_drop_last") not in (None, False):
         raise ValueError("SFT recipe dataloader_drop_last must be disabled to consume the full training pack")
+    if recipe_config.get("ignore_pad_token_for_loss", True) is not True:
+        raise ValueError("SFT recipe ignore_pad_token_for_loss must be enabled to preserve assistant-only supervision")
     for key in ("streaming", "packing", "neat_packing"):
         if recipe_config.get(key) not in (None, False):
             raise ValueError(
@@ -296,6 +302,8 @@ def validate_sft_prompt_contract(request: Mapping[str, Any]) -> dict[str, Any]:
     for field in ("train_on_prompt", "mask_history"):
         if request.get(field) is not False:
             raise ValueError(f"SFT request {field} must be explicitly false")
+    if int(request["cutoff_len"]) != CANONICAL_SFT_CUTOFF_LEN:
+        raise ValueError(f"canonical SFT cutoff_len must be {CANONICAL_SFT_CUTOFF_LEN}")
     return recipe_config
 
 

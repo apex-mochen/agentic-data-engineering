@@ -56,6 +56,11 @@ batch. ADE rejects recipes that enable `dataloader_drop_last` during
 compilation and launch validation. Previously persisted bindings can still omit
 the digests.
 
+Training uses the same 16,384-token cutoff as candidate preparation. The Engine
+checks the persisted cutoff before staging. Leave `ignore_pad_token_for_loss`
+enabled (the LlamaFactory default) so padding added by the training collator does
+not become an additional supervised target.
+
 For distributed SFT, the configured batch size applies to each worker.
 ADE checks the worker count and selected row count at compilation and launch.
 Use an inline `accelerator_config` mapping if overriding Accelerate defaults.
