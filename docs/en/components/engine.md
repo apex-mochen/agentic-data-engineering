@@ -26,6 +26,8 @@ missing or different progress fails the attempt.
 An intentional Engine early stop follows the separate stopped-result path.
 When online evaluation is enabled, the Engine serializes the final
 checkpoint handoff with the normalization that publishes epoch directories.
+Before publishing an SFT epoch checkpoint, it verifies the recorded step
+against the numbered directory and the compiled complete-epoch schedule.
 
 Backend variants are grouped under `ade/engine/backends/`: `llamafactory.py` implements
 SFT and `verl.py` implements RFT. Their vendored sources live under
