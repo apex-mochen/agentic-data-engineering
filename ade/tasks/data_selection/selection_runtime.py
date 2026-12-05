@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from copy import deepcopy
 import json
 
 from ade.tasks.data_selection.jsonl import iter_jsonl_lines
@@ -100,9 +99,20 @@ def _with_training_examples(
                 raise ValueError(
                     f"candidate inventory trajectory lacks training example: {trajectory_id}"
                 )
-            examples.append(deepcopy(by_trajectory[trajectory_id]))
-        enriched.append({**deepcopy(group), "training_examples": examples})
+            examples.append(_copy_json(by_trajectory[trajectory_id]))
+        group_copy = {key: _copy_json(value) for key, value in group.items()}
+        group_copy["training_examples"] = examples
+        enriched.append(group_copy)
     return enriched
+
+
+def _copy_json(value: object) -> object:
+    """Copy containers from decoded JSON while sharing immutable scalar values."""
+    if isinstance(value, dict):
+        return {key: _copy_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_json(item) for item in value]
+    return value
 
 
 def _materialize(
@@ -124,7 +134,7 @@ def _materialize(
             raise ValueError(f"candidate {candidate_id} has invalid trajectory_ids")
         if candidate_id in groups:
             raise ValueError(f"duplicate candidate_id: {candidate_id}")
-        if set(trajectory_ids).intersection(trajectory_to_group):
+        if any(item in trajectory_to_group for item in trajectory_ids):
             raise ValueError("trajectory IDs appear in multiple candidate groups")
         token_count = row.get("token_count")
         if type(token_count) is not int or token_count <= 0:
