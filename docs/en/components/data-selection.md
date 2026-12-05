@@ -66,6 +66,11 @@ rank still gets the same number of batches and the recipe sets
 `even_batches: false` with batch dispatch disabled. This keeps every selected
 row in the epoch exactly once.
 
+The Engine also checks the persisted `max_steps` against the complete-epoch
+boundary for the bound row count, launch worker count, and gradient
+accumulation. It rejects stale budgets before staging the data. The same
+per-epoch step count determines checkpoint intervals and the final checkpoint.
+
 The launcher applies the Engine's runtime overrides to the parsed recipe that
 passed validation, then writes a new YAML mapping. Quoted keys, comments and
 layout do not affect those overrides. The contract still identifies the exact

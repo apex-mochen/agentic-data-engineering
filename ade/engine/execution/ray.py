@@ -896,20 +896,33 @@ def _run_train_task(request: dict[str, Any]) -> dict[str, Any]:
     train_count = request.get("bound_selection_size") if request.get("bound_dataset_sha256") else None
     if train_count is None:
         train_count = read_record_count(request["data_file"])
+    per_device_batch_size = int(request["per_device_train_batch_size"])
+    grad_accum = int(request["gradient_accumulation_steps"])
+    # Use the launch lease width rather than the Engine's visible device count.
+    world_size = int(request.get("train_gpus", 1))
     validate_sft_batch_layout(
         base_config,
         train_count=train_count,
-        per_device_batch_size=int(request["per_device_train_batch_size"]),
-        world_size=int(request.get("train_gpus", 1)),
+        per_device_batch_size=per_device_batch_size,
+        world_size=world_size,
     )
+    effective_batch_size = per_device_batch_size * grad_accum * world_size
+    steps_per_epoch = max(1, math.ceil(train_count / effective_batch_size))
+    expected_max_steps = steps_per_epoch * int(request["num_train_epochs"])
+    if int(request["max_steps"]) != expected_max_steps:
+        raise ValueError(
+            f"SFT max_steps must equal the complete-epoch boundary ({expected_max_steps}) "
+            f"for the bound training pack; got {request['max_steps']}"
+        )
     with stage_verified_sft_dataset(request) as training_request:
-        return _run_train_task_with_data(training_request, base_config, train_count)
+        return _run_train_task_with_data(training_request, base_config, train_count, steps_per_epoch)
 
 
 def _run_train_task_with_data(
     request: dict[str, Any],
     base_config: dict[str, Any],
     train_count: int,
+    steps_per_epoch: int,
 ) -> dict[str, Any]:
     project_root = Path(request["project_root"]).resolve()
     project_root = _add_baseline_path(project_root)
@@ -927,11 +940,8 @@ def _run_train_task_with_data(
 
     per_device_batch_size = int(request["per_device_train_batch_size"])
     grad_accum = int(request["gradient_accumulation_steps"])
-    # The Ray launcher uses the lease width and the local launcher narrows
-    # device visibility to the requested count. The Engine's mask can differ.
     world_size = int(request.get("train_gpus", 1))
     effective_batch_size = per_device_batch_size * grad_accum * world_size
-    steps_per_epoch = max(1, math.ceil(train_count / effective_batch_size))
 
     project_root = _add_baseline_path(request.get("project_root", Path.cwd()))
     tracking_settings = request.get("training_telemetry")
