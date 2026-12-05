@@ -114,6 +114,13 @@ The role contract checks the delivery; `compiler.py` creates the task artifact. 
 
 Outputs include accepted selection code, realized selected IDs, selection/training summaries, prompt-contract evidence and evaluation results. The Trial Record retains the accepted artifact and `realization/final-realization.json`; packaged Engine evidence supplies the Analyzer view.
 
+When the Trial publishes the full candidate audit, the Analyzer package
+includes a compact index for verified lookup by candidate record ID. The
+candidate JSONL stays in Engine storage and is referenced by the Analyzer.
+Use `python -m ade.tasks.data_selection.candidate_lookup --experiment input/experiment --record-id <id>`
+to read specific candidates in the Attempt. Historic packages use a verified
+scan of the same declared file.
+
 ## Configure and use
 
 The formal task uses a 3,840-row mixed pool and selects 384 rows. Math/code variants share the pool and differ in evaluation. Prepare inputs via [data preparation](../data-preparation.md), then inspect the real baseline configuration in the full environment:
