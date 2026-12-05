@@ -16,7 +16,13 @@ from typing import Any
 
 from ade.core.engine import TrainSFTCommand
 from ade.core.ranking import score_pair_improves
-from ade.engine.execution.ray import checkpoint_ready, checkpoint_step, list_checkpoints, run_train_task
+from ade.engine.execution.ray import (
+    checkpoint_ready,
+    checkpoint_step,
+    list_checkpoints,
+    require_sft_checkpoint_weights,
+    run_train_task,
+)
 from ade.engine.requests import SFTInput
 
 
@@ -359,6 +365,7 @@ def _normalize_sft_checkpoint(
     target = checkpoint.parent / f"epoch-{epoch:03d}"
     if checkpoint != target and target.exists():
         raise FileExistsError(f"SFT epoch checkpoint already exists: {target}")
+    require_sft_checkpoint_weights(checkpoint)
     for path in checkpoint.iterdir():
         if path.is_dir() and re.fullmatch(r"global_step\d+", path.name):
             shutil.rmtree(path)

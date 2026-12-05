@@ -52,6 +52,10 @@ from ade.tasks.data_selection.loader_contract import stage_verified_sft_dataset
 
 
 CHECKPOINT_RE = re.compile(r"^checkpoint-(\d+)$")
+_MODEL_WEIGHT_LAYOUTS = (
+    ("model.safetensors", re.compile(r"model-\d+-of-\d+\.safetensors")),
+    ("pytorch_model.bin", re.compile(r"pytorch_model-\d+-of-\d+\.bin")),
+)
 
 
 def safe_log_part(value: Any) -> str:
@@ -129,24 +133,53 @@ def list_checkpoints(output_dir: str | Path) -> list[Path]:
     return [path for _, path in sorted(checkpoints)]
 
 
+def _has_nonempty_file(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
+
+
+def require_sft_checkpoint_weights(path: Path) -> None:
+    """Check the required files for the selected weight layout."""
+    adapter = path / "adapter_config.json"
+    adapter_weights = [path / name for name in ("adapter_model.safetensors", "adapter_model.bin")]
+    if adapter.exists() or any(weight.exists() for weight in adapter_weights):
+        weight = next((weight for weight in adapter_weights if weight.exists()), None)
+        if _has_nonempty_file(adapter) and weight is not None and _has_nonempty_file(weight):
+            return
+        raise ValueError(f"SFT checkpoint has incomplete adapter weights: {path}")
+    for filename, shard_pattern in _MODEL_WEIGHT_LAYOUTS:
+        single = path / filename
+        if single.exists():
+            if _has_nonempty_file(single):
+                return
+            raise ValueError(f"SFT checkpoint weight file is empty or invalid: {single}")
+        index = path / f"{filename}.index.json"
+        if index.exists():
+            try:
+                weight_map = json.loads(index.read_bytes())["weight_map"]
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                raise ValueError(f"SFT checkpoint has an invalid weight index: {index}") from exc
+            if not isinstance(weight_map, dict) or not weight_map or any(
+                not isinstance(shard, str) or not shard_pattern.fullmatch(shard)
+                for shard in weight_map.values()
+            ):
+                raise ValueError(f"SFT checkpoint has an invalid shard map: {index}")
+            for shard in sorted(set(weight_map.values())):
+                if not _has_nonempty_file(path / shard):
+                    raise ValueError(f"SFT checkpoint weight shard is missing or empty: {path / shard}")
+            return
+    raise ValueError(f"SFT checkpoint has no complete weight layout: {path}")
+
+
 def checkpoint_ready(path: str | Path, stable_seconds: float = 8.0) -> bool:
     path = Path(path)
     if not path.is_dir():
         return False
     if checkpoint_step(path) is not None and not (path / "trainer_state.json").exists():
         return False
-    required_any = [
-        "adapter_model.safetensors",
-        "adapter_model.bin",
-        "model.safetensors",
-        "pytorch_model.bin",
-    ]
-    if not any((path / name).exists() for name in required_any):
-        if not list(path.glob("*.safetensors")) and not list(path.glob("pytorch_model*.bin")):
-            return False
     try:
+        require_sft_checkpoint_weights(path)
         newest = max(p.stat().st_mtime for p in path.rglob("*") if p.is_file())
-    except ValueError:
+    except (OSError, ValueError):
         return False
     return time.time() - newest >= stable_seconds
 
@@ -767,12 +800,18 @@ def _materialize_final_sft_checkpoint(
             f"SFT Trainer finished at step {observed_step!r}, epoch {observed_epoch!r}; "
             f"expected step {final_step}, epoch {final_epoch}"
         )
-    if state_path.parent != root:
-        return state_path.parent
     if normalized_epoch.is_dir():
-        return normalized_epoch
-    if target.is_dir():
-        return target
+        source = normalized_epoch
+    elif target.is_dir():
+        source = target
+    else:
+        source = root
+    try:
+        require_sft_checkpoint_weights(source)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(str(exc)) from exc
+    if source != root:
+        return source
     model_names = {
         "adapter_config.json",
         "adapter_model.bin",
@@ -804,15 +843,6 @@ def _materialize_final_sft_checkpoint(
             )
         )
     ]
-    if not any(
-        path.name in {"adapter_model.bin", "adapter_model.safetensors", "model.safetensors", "pytorch_model.bin"}
-        or re.fullmatch(
-            r"(?:model|pytorch_model)-\d+-of-\d+\.(?:safetensors|bin)",
-            path.name,
-        )
-        for path in candidates
-    ):
-        raise RuntimeError(f"SFT final model weights are missing from {root}")
     target.mkdir(parents=False)
     for path in candidates:
         path.replace(target / path.name)
