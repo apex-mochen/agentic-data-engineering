@@ -14,6 +14,7 @@ import yaml
 
 from ade.tasks.data_selection.fixed_pool import (
     CANONICAL_SFT_CUTOFF_LEN,
+    THINKING_TOKENS,
     TOKENIZER_FILES_SHA256,
     local_tokenizer_sha256,
 )
@@ -114,6 +115,13 @@ def _resolve_sft_prompt_contract(
     model = Path(model_path).resolve()
     if recipe_config.get("stage") != "sft":
         raise ValueError("SFT recipe stage must be sft")
+    if recipe_config.get("use_fast_tokenizer", True) is not True:
+        raise ValueError("SFT recipe use_fast_tokenizer must be enabled to match candidate preparation")
+    if recipe_config.get("split_special_tokens", False) is not False:
+        raise ValueError("SFT recipe split_special_tokens must be disabled to match candidate preparation")
+    for key in ("add_tokens", "new_special_tokens_config"):
+        if recipe_config.get(key) is not None:
+            raise ValueError(f"SFT recipe must omit {key} to match the frozen tokenizer vocabulary")
     for key in ("tokenized_path", "max_samples"):
         if recipe_config.get(key) is not None:
             raise ValueError(f"SFT recipe must omit {key} to consume the bound training pack")
@@ -304,7 +312,22 @@ def validate_sft_prompt_contract(request: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(f"SFT request {field} must be explicitly false")
     if int(request["cutoff_len"]) != CANONICAL_SFT_CUTOFF_LEN:
         raise ValueError(f"canonical SFT cutoff_len must be {CANONICAL_SFT_CUTOFF_LEN}")
+    special_tokens = request.get("add_special_tokens")
+    if special_tokens is None:
+        special_tokens = recipe_config.get("add_special_tokens")
+    recipe_config["add_special_tokens"] = canonical_sft_special_tokens(special_tokens)
     return recipe_config
+
+
+def canonical_sft_special_tokens(value: Any) -> str:
+    """Normalize the thinking tokens shared by candidate preparation and training."""
+    if isinstance(value, str):
+        value = tuple(token.strip() for token in value.split(","))
+    elif isinstance(value, (list, tuple)):
+        value = tuple(value)
+    if value is not None and value != THINKING_TOKENS:
+        raise ValueError(f"SFT add_special_tokens must match the frozen thinking tokens {list(THINKING_TOKENS)!r}")
+    return ",".join(THINKING_TOKENS)
 
 
 def _template_definition(

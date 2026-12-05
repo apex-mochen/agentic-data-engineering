@@ -1007,8 +1007,6 @@ def _run_train_task_with_data(
             "namespace": request.get("ray_namespace"),
         }
         updates["master_addr"] = ray.util.get_node_ip_address()
-    if request.get("add_special_tokens") is not None:
-        updates["add_special_tokens"] = request["add_special_tokens"]
     if request.get("resize_vocab") is not None:
         updates["resize_vocab"] = request["resize_vocab"]
     config_text = rewrite_training_config(base_config, updates)

@@ -60,6 +60,12 @@ Training uses the same 16,384-token cutoff as candidate preparation. The Engine
 checks the persisted cutoff before staging. Leave `ignore_pad_token_for_loss`
 enabled (the LlamaFactory default) so padding added by the training collator does
 not become an additional supervised target.
+Training uses the same fast tokenizer and `<think>`, `</think>` special tokens
+as candidate preparation. Recipes cannot split special tokens, add regular
+tokens, or replace the registered thinking tokens through a separate tokenizer
+configuration. The Engine normalizes the thinking tokens to the comma-separated
+form LlamaFactory expects. Older requests that omit the setting use the same
+canonical pair.
 
 For distributed SFT, the configured batch size applies to each worker.
 ADE checks the worker count and selected row count at compilation and launch.

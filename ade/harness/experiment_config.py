@@ -16,6 +16,7 @@ from ade.core.run import PortfolioState
 from ade.engine.execution.coordinator_resources import resolved_resource_policy
 from ade.tasks.data_selection.fixed_pool import CANONICAL_SFT_CUTOFF_LEN, normalize_source_sha256
 from ade.tasks.data_selection.llamafactory_prompt_protocol import (
+    canonical_sft_special_tokens,
     native_tokenizer_prompt_metadata,
     resolve_sft_prompt_contract,
 )
@@ -1797,6 +1798,7 @@ class ExperimentConfigCompiler:
             raise ValueError(
                 "SFT output_model_protocol requires reasoning_parser=qwen3"
             )
+        canonical_sft_special_tokens(train.get("add_special_tokens"))
         if evaluation.get("thinking_budget") != 8192:
             raise ValueError("SFT evaluation requires thinking_budget=8192")
         num_train_epochs = self._positive_int(
