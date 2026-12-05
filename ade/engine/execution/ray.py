@@ -15,6 +15,7 @@ import tempfile
 import time
 import traceback
 import uuid
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -886,7 +887,9 @@ def _stage_model_locally(request: dict[str, Any]) -> tuple[dict[str, Any], dict[
     }
 
 
-def _run_train_task(request: dict[str, Any]) -> dict[str, Any]:
+def _run_train_task(
+    request: dict[str, Any], *, checkpoint_lock: AbstractContextManager[object] | None = None
+) -> dict[str, Any]:
     # The Engine entrypoint restores SIGCHLD on its main thread after Ray init.
     # Checkpoint-aware SFT invokes this function from a training thread.
     from ade.tasks.data_selection.llamafactory_prompt_protocol import (
@@ -940,7 +943,9 @@ def _run_train_task(request: dict[str, Any]) -> dict[str, Any]:
             f"for the bound training pack; got {request['max_steps']}"
         )
     with stage_verified_sft_dataset(request) as training_request:
-        return _run_train_task_with_data(training_request, base_config, train_count, steps_per_epoch)
+        return _run_train_task_with_data(
+            training_request, base_config, train_count, steps_per_epoch, checkpoint_lock=checkpoint_lock
+        )
 
 
 def _run_train_task_with_data(
@@ -948,6 +953,8 @@ def _run_train_task_with_data(
     base_config: dict[str, Any],
     train_count: int,
     steps_per_epoch: int,
+    *,
+    checkpoint_lock: AbstractContextManager[object] | None = None,
 ) -> dict[str, Any]:
     project_root = Path(request["project_root"]).resolve()
     project_root = _add_baseline_path(project_root)
@@ -1128,13 +1135,14 @@ def _run_train_task_with_data(
         if exit_code != 0 and not stopped:
             raise RuntimeError(f"training failed with exit code {exit_code}; see {log_path}")
         final_checkpoint = None
-        if not stopped:
-            final_checkpoint = _materialize_final_sft_checkpoint(
-                output_dir,
-                final_step=steps_per_epoch * int(request["num_train_epochs"]),
-                final_epoch=int(request["num_train_epochs"]),
-            )
-        removed_root_files = cleanup_output_root(output_dir)
+        with checkpoint_lock if checkpoint_lock is not None else nullcontext():
+            if not stopped:
+                final_checkpoint = _materialize_final_sft_checkpoint(
+                    output_dir,
+                    final_step=total_training_steps,
+                    final_epoch=int(request["num_train_epochs"]),
+                )
+            removed_root_files = cleanup_output_root(output_dir)
         return {
             "status": "stopped" if stopped else "completed",
             "task_id": task_id,
@@ -1164,7 +1172,9 @@ def _run_train_task_with_data(
             pass
 
 
-def run_train_task(request: dict[str, Any]) -> dict[str, Any]:
+def run_train_task(
+    request: dict[str, Any], *, checkpoint_lock: AbstractContextManager[object] | None = None
+) -> dict[str, Any]:
     request = dict(request)
     request["staging_consumer_id"] = str(
         request.get("staging_consumer_id") or request.get("task_id") or ""
@@ -1183,7 +1193,7 @@ def run_train_task(request: dict[str, Any]) -> dict[str, Any]:
                     Path(request["run_dir"]) / "receipts" / "model-staging.json",
                     staging_receipt,
                 )
-            return _run_train_task(request)
+            return _run_train_task(request, checkpoint_lock=checkpoint_lock)
         finally:
             if staged:
                 from ade.engine.checkpoints.cache import release_staging_for_consumer
@@ -1219,7 +1229,7 @@ def run_train_task(request: dict[str, Any]) -> dict[str, Any]:
                 Path(request["run_dir"]) / "receipts" / "model-staging.json",
                 staging_receipt,
             )
-        return _run_train_task(request)
+        return _run_train_task(request, checkpoint_lock=checkpoint_lock)
     finally:
         try:
             if staged_node_ids:

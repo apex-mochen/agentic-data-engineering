@@ -10,6 +10,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from ade.core.engine import TrainSFTCommand
@@ -87,23 +88,29 @@ class LlamaFactorySFTBackend:
         stop_file = Path(request.get("stop_file") or checkpoint_root / "STOP")
         stop_file.unlink(missing_ok=True)
         evaluations = []
+        checkpoint_lock = Lock()
         with (
             ThreadPoolExecutor(max_workers=1) as training_pool,
             ThreadPoolExecutor(max_workers=2) as online_pool,
         ):
-            training_future = training_pool.submit(run_train_task, request)
+            training_future = training_pool.submit(
+                run_train_task, request, checkpoint_lock=checkpoint_lock
+            )
             while not training_future.done():
                 if not stop_file.exists():
-                    self._evaluate_ready_checkpoints(
-                        checkpoint_root,
-                        stable_seconds=stable_seconds,
-                        evaluated=evaluated,
-                        evaluations=evaluations,
-                        submit_evaluation=lambda epoch, checkpoint: online_pool.submit(
-                            evaluate_checkpoint, epoch, checkpoint
-                        ),
-                        require_stable=True,
-                    )
+                    # Normalization renames the raw checkpoint and consumes its
+                    # native state. Keep it serialized with terminal materialization.
+                    with checkpoint_lock:
+                        self._evaluate_ready_checkpoints(
+                            checkpoint_root,
+                            stable_seconds=stable_seconds,
+                            evaluated=evaluated,
+                            evaluations=evaluations,
+                            submit_evaluation=lambda epoch, checkpoint: online_pool.submit(
+                                evaluate_checkpoint, epoch, checkpoint
+                            ),
+                            require_stable=True,
+                        )
                 self._collect_evaluations(
                     evaluations,
                     online=online,

@@ -24,6 +24,8 @@ If the root state is absent, an existing final checkpoint can supply its saved
 Trainer state or recorded checkpoint position. A successful process exit with
 missing or different progress fails the attempt.
 An intentional Engine early stop follows the separate stopped-result path.
+When online evaluation is enabled, the Engine serializes the final
+checkpoint handoff with the normalization that publishes epoch directories.
 
 Backend variants are grouped under `ade/engine/backends/`: `llamafactory.py` implements
 SFT and `verl.py` implements RFT. Their vendored sources live under
