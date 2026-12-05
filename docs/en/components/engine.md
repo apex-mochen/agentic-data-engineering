@@ -18,6 +18,12 @@ links.
 
 Training/evaluation handlers preserve attempt-local state and checkpoint/evaluation references. RFT requires results for requested checkpoint steps, performs online validation, selects under the configured policy and evaluates the selected checkpoint offline. Do not infer a checkpoint merely from a directory's newest timestamp. Publication through `TrialArtifactPublisher` makes Engine evidence available to analysis. Checkpoint staging and cleanup have separate modules; do not delete a retained checkpoint while accepted references still require it.
 
+For SFT completion, the Engine checks the final step and epoch in
+LlamaFactory's saved root `trainer_state.json` against the compiled schedule.
+If the root state is absent, an existing final checkpoint can supply its saved
+Trainer state or recorded checkpoint position. A successful process exit with
+missing or different progress fails the attempt.
+An intentional Engine early stop follows the separate stopped-result path.
 
 Backend variants are grouped under `ade/engine/backends/`: `llamafactory.py` implements
 SFT and `verl.py` implements RFT. Their vendored sources live under

@@ -738,9 +738,38 @@ def _materialize_final_sft_checkpoint(
 ) -> Path:
     root = Path(output_dir)
     normalized_epoch = root / f"epoch-{final_epoch:03d}"
+    target = root / f"checkpoint-{final_step}"
+    # Prefer the Trainer's final state over an intermediate checkpoint's state.
+    # Normalized checkpoints retain the position extracted during evaluation.
+    state_path = root / "trainer_state.json"
+    step_key = "global_step"
+    if not state_path.exists():
+        if normalized_epoch.is_dir():
+            state_path = normalized_epoch / "checkpoint_position.json"
+            step_key = "train_step"
+        elif target.is_dir():
+            state_path = target / "trainer_state.json"
+    try:
+        state_bytes = state_path.read_bytes()
+        state = json.loads(state_bytes)
+        observed_step = state[step_key]
+        observed_epoch = state["epoch"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError(f"SFT final Trainer state is missing or invalid: {state_path}") from exc
+    if (
+        type(observed_step) is not int
+        or observed_step != final_step
+        or type(observed_epoch) not in (int, float)
+        or not math.isclose(observed_epoch, final_epoch, rel_tol=0.0, abs_tol=1.0e-6)
+    ):
+        raise RuntimeError(
+            f"SFT Trainer finished at step {observed_step!r}, epoch {observed_epoch!r}; "
+            f"expected step {final_step}, epoch {final_epoch}"
+        )
+    if state_path.parent != root:
+        return state_path.parent
     if normalized_epoch.is_dir():
         return normalized_epoch
-    target = root / f"checkpoint-{final_step}"
     if target.is_dir():
         return target
     model_names = {
@@ -786,11 +815,7 @@ def _materialize_final_sft_checkpoint(
     target.mkdir(parents=False)
     for path in candidates:
         path.replace(target / path.name)
-    state_path = root / "trainer_state.json"
-    if state_path.is_file():
-        state_path.replace(target / state_path.name)
-    else:
-        write_json(target / "trainer_state.json", {"epoch": final_epoch})
+    (target / "trainer_state.json").write_bytes(state_bytes)
     return target
 
 
