@@ -118,8 +118,12 @@ When the Trial publishes the full candidate audit, the Analyzer package
 includes a compact index for verified lookup by candidate record ID. The
 candidate JSONL stays in Engine storage and is referenced by the Analyzer.
 Use `python -m ade.tasks.data_selection.candidate_lookup --experiment input/experiment --record-id <id>`
-to read specific candidates in the Attempt. Historic packages use a verified
-scan of the same declared file.
+to read specific candidates in the Attempt. Pass `--manifest-sha256` when a
+review queue already pins the Analyzer manifest. For several pages from the
+same package, open `open_candidate_lookup(experiment_root, manifest_sha256=pin)`
+once and call the yielded reader with each page's IDs. The reader checks the
+index once and verifies the requested row bytes on every read. Historic
+packages use a verified scan of the same declared file for each request.
 
 ## Configure and use
 
